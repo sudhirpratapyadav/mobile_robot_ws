@@ -8,7 +8,7 @@ say()  { printf "\033[1;34m[stop]\033[0m %s\n" "$*"; }
 ok()   { printf "\033[1;32m[ok]\033[0m %s\n" "$*"; }
 warn() { printf "\033[1;33m[warn]\033[0m %s\n" "$*"; }
 
-ORDER=(frontend backend fake_robot)  # frontend first so peers don't reconnect mid-stop
+ORDER=(cloudflared frontend backend fake_robot)  # frontend/cloudflared first so peers don't reconnect mid-stop
 
 # ── 1. SIGTERM via PID files ─────────────────────────────────────────────────
 for name in "${ORDER[@]}"; do
@@ -67,6 +67,7 @@ sweep() {
 sweep 'fake_mobile_sim.fake_robot|ros2 run fake_mobile_sim'
 sweep 'backend\.main'
 sweep '/vite\b|/vite$'
+sweep 'cloudflared tunnel'
 
 # ── 5. Verify nothing lingers ────────────────────────────────────────────────
 say "post-shutdown checks"

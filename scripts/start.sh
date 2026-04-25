@@ -13,18 +13,40 @@ ok()   { printf "\033[1;32m[ok]\033[0m %s\n" "$*"; }
 fail() { printf "\033[1;31m[fail]\033[0m %s\n" "$*"; exit 1; }
 warn() { printf "\033[1;33m[warn]\033[0m %s\n" "$*"; }
 
+# ── Mode selection ────────────────────────────────────────────────────────────
+#
+# Default: real RealSense D455 color stream at /dev/video2.
+# Set MODE=fake to use the fake_mobile_sim game on /dev/video10 instead.
+#
+MODE="${MODE:-real}"
+case "$MODE" in
+    real)
+        VIDEO_DEVICE="${VIDEO_DEVICE:-/dev/video2}"
+        ;;
+    fake)
+        VIDEO_DEVICE="${VIDEO_DEVICE:-/dev/video10}"
+        ;;
+    *)
+        fail "MODE must be 'real' or 'fake' (got: $MODE)"
+        ;;
+esac
+say "mode: $MODE  device: $VIDEO_DEVICE"
+
 # ── Preflight ────────────────────────────────────────────────────────────────
 
 say "preflight"
 
 # v4l2 device
-if [ ! -e /dev/video10 ]; then
+if [ "$MODE" = "fake" ] && [ ! -e /dev/video10 ]; then
     say "/dev/video10 missing — running setup-v4l2loopback.sh"
     "$ROOT/scripts/setup-v4l2loopback.sh" || fail "v4l2loopback setup failed"
 fi
-HOLDER=$(fuser /dev/video10 2>/dev/null || true)
+if [ ! -e "$VIDEO_DEVICE" ]; then
+    fail "$VIDEO_DEVICE not present (RealSense plugged in? lsusb | grep Intel)"
+fi
+HOLDER=$(fuser "$VIDEO_DEVICE" 2>/dev/null || true)
 if [ -n "$HOLDER" ]; then
-    fail "/dev/video10 is held by PID(s):$HOLDER — run scripts/stop.sh first"
+    fail "$VIDEO_DEVICE is held by PID(s):$HOLDER — run scripts/stop.sh first"
 fi
 
 # Backend port free
@@ -36,7 +58,7 @@ if ss -ltn 2>/dev/null | grep -q ':5173 '; then
 fi
 
 # PID files alive?
-for f in "$RUN_DIR"/{fake_robot,backend,frontend}.pid; do
+for f in "$RUN_DIR"/{fake_robot,backend,frontend,cloudflared}.pid; do
     [ -f "$f" ] || continue
     pid=$(cat "$f" 2>/dev/null || echo 0)
     if [ "$pid" -gt 0 ] && kill -0 "$pid" 2>/dev/null; then
@@ -84,26 +106,27 @@ start_one() {
     fi
 }
 
-# 1. fake_robot
-start_one fake_robot env PYTHONUNBUFFERED=1 \
-    ros2 run fake_mobile_sim fake_robot \
-    || fail "fake_robot launch failed"
+# 1. fake_robot — only in fake mode
+if [ "$MODE" = "fake" ]; then
+    start_one fake_robot env PYTHONUNBUFFERED=1 \
+        ros2 run fake_mobile_sim fake_robot \
+        || fail "fake_robot launch failed"
 
-# Wait for v4l2 to be flowing (frames appearing)
-say "waiting for fake_robot to publish to /dev/video10..."
-DEADLINE=$(( $(date +%s) + 15 ))
-while true; do
-    if grep -q "v4l2 sink active" "$RUN_DIR/fake_robot.log" 2>/dev/null; then
-        ok "fake_robot streaming"
-        break
-    fi
-    if [ $(date +%s) -ge $DEADLINE ]; then
-        warn "timeout — last log lines:"
-        tail -20 "$RUN_DIR/fake_robot.log"
-        fail "fake_robot did not start streaming"
-    fi
-    sleep 0.3
-done
+    say "waiting for fake_robot to publish to /dev/video10..."
+    DEADLINE=$(( $(date +%s) + 15 ))
+    while true; do
+        if grep -q "v4l2 sink active" "$RUN_DIR/fake_robot.log" 2>/dev/null; then
+            ok "fake_robot streaming"
+            break
+        fi
+        if [ $(date +%s) -ge $DEADLINE ]; then
+            warn "timeout — last log lines:"
+            tail -20 "$RUN_DIR/fake_robot.log"
+            fail "fake_robot did not start streaming"
+        fi
+        sleep 0.3
+    done
+fi
 
 # 2. backend
 # MALLOC_TRIM_THRESHOLD_=131072 makes glibc release freed heap to the OS at
@@ -114,7 +137,7 @@ start_one backend env \
     PYTHONUNBUFFERED=1 \
     MALLOC_TRIM_THRESHOLD_=131072 \
     MALLOC_MMAP_THRESHOLD_=131072 \
-    VIDEO_DEVICE=/dev/video10 \
+    VIDEO_DEVICE="$VIDEO_DEVICE" \
     VIDEO_WIDTH=640 VIDEO_HEIGHT=360 VIDEO_FPS=30 \
     python3 -m backend.main \
     || fail "backend launch failed"
