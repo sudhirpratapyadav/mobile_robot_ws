@@ -58,7 +58,8 @@ if ss -ltn 2>/dev/null | grep -q ':5173 '; then
 fi
 
 # PID files alive?
-for f in "$RUN_DIR"/{fake_robot,backend,frontend,cloudflared}.pid; do
+# (cloudflared runs as a systemd service now — not managed here.)
+for f in "$RUN_DIR"/{fake_robot,backend,frontend}.pid; do
     [ -f "$f" ] || continue
     pid=$(cat "$f" 2>/dev/null || echo 0)
     if [ "$pid" -gt 0 ] && kill -0 "$pid" 2>/dev/null; then

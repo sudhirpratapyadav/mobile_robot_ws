@@ -46,7 +46,9 @@ async def on_startup():
 @app.on_event("shutdown")
 async def on_shutdown():
     from backend.webrtc.peer import close_all
+    from backend.video.track import V4L2Capture
     await close_all()
+    V4L2Capture.reset()
 
 
 @app.get("/health")
@@ -62,8 +64,11 @@ async def diagnostics():
     from backend.ros_adapter.node import ROS_AVAILABLE
     from backend.ros_adapter import cmd_vel
     from backend.settings import settings
+    from backend.video.track import V4L2Capture
     from backend import memwatch
     import os
+    cap_inst = V4L2Capture._inst
+    cap_stats = cap_inst.stats() if cap_inst is not None else {"open": False}
     return {
         "ros_available": ROS_AVAILABLE,
         "video": {
@@ -72,6 +77,7 @@ async def diagnostics():
             "width": settings.video_width,
             "height": settings.video_height,
             "fps": settings.video_fps,
+            "capture": cap_stats,
         },
         "peers": len(_pcs),
         "last_cmd_vel_age_s": (
