@@ -8,7 +8,7 @@ say()  { printf "\033[1;34m[stop]\033[0m %s\n" "$*"; }
 ok()   { printf "\033[1;32m[ok]\033[0m %s\n" "$*"; }
 warn() { printf "\033[1;33m[warn]\033[0m %s\n" "$*"; }
 
-ORDER=(frontend backend fake_robot)  # frontend first so peers don't reconnect mid-stop
+ORDER=(frontend backend ros2aria fake_robot)  # frontend first so peers don't reconnect mid-stop; ros2aria after backend so deadman stops first
 # NOTE: cloudflared is a systemd service (sudo systemctl stop cloudflared) — not managed here.
 
 # ── 1. SIGTERM via PID files ─────────────────────────────────────────────────
@@ -66,6 +66,7 @@ sweep() {
     } || true
 }
 sweep 'fake_mobile_sim.fake_robot|ros2 run fake_mobile_sim'
+sweep 'ros2aria_run|ros2 run ros2aria'
 sweep 'backend\.main'
 sweep '/vite\b|/vite$'
 # Do NOT sweep cloudflared — it's a systemd-managed service.
@@ -78,6 +79,7 @@ leftover=0
 # Process check (exclude the running stop.sh and any shells holding our own pattern)
 self_pid=$$
 for pat in "fake_mobile_sim.fake_robot|fake_mobile_sim/lib/fake_mobile_sim/fake_robot" \
+           "ros2aria_run|ros2aria/lib/ros2aria/ros2aria_run" \
            "python3 -m backend\.main|backend/main\.py" \
            "node .*/vite$"; do
     matches=$(pgrep -af "$pat" | grep -vE "stop\.sh|grep|pgrep" || true)

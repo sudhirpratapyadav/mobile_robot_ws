@@ -30,7 +30,8 @@ case "$MODE" in
         fail "MODE must be 'real' or 'fake' (got: $MODE)"
         ;;
 esac
-say "mode: $MODE  device: $VIDEO_DEVICE"
+SERIAL_PORT="${SERIAL_PORT:-/dev/ttyUSB0}"
+say "mode: $MODE  device: $VIDEO_DEVICE  serial: $SERIAL_PORT"
 
 # ── Preflight ────────────────────────────────────────────────────────────────
 
@@ -49,6 +50,17 @@ if [ -n "$HOLDER" ]; then
     fail "$VIDEO_DEVICE is held by PID(s):$HOLDER — run scripts/stop.sh first"
 fi
 
+# Serial port for the P3DX (real mode only)
+if [ "$MODE" = "real" ]; then
+    if [ ! -e "$SERIAL_PORT" ]; then
+        fail "$SERIAL_PORT not present (P3DX powered + USB connected?)"
+    fi
+    SHOLDER=$(fuser "$SERIAL_PORT" 2>/dev/null || true)
+    if [ -n "$SHOLDER" ]; then
+        fail "$SERIAL_PORT is held by PID(s):$SHOLDER — run scripts/stop.sh first"
+    fi
+fi
+
 # Backend port free
 if ss -ltn 2>/dev/null | grep -q ':8080 '; then
     fail "port 8080 in use — run scripts/stop.sh first"
@@ -59,7 +71,7 @@ fi
 
 # PID files alive?
 # (cloudflared runs as a systemd service now — not managed here.)
-for f in "$RUN_DIR"/{fake_robot,backend,frontend}.pid; do
+for f in "$RUN_DIR"/{ros2aria,fake_robot,backend,frontend}.pid; do
     [ -f "$f" ] || continue
     pid=$(cat "$f" 2>/dev/null || echo 0)
     if [ "$pid" -gt 0 ] && kill -0 "$pid" 2>/dev/null; then
@@ -83,6 +95,10 @@ else
         || fail "colcon build failed"
     # shellcheck disable=SC1091
     source "$ROOT/ros2_ws/install/setup.bash"
+fi
+
+if [ "$MODE" = "real" ] && [ ! -x "$ROOT/ros2_ws/install/ros2aria/lib/ros2aria/ros2aria_run" ]; then
+    fail "ros2aria not built — run: cd $ROOT/ros2_ws && colcon build --packages-select ros2aria"
 fi
 
 ok "preflight passed"
@@ -124,6 +140,33 @@ if [ "$MODE" = "fake" ]; then
             warn "timeout — last log lines:"
             tail -20 "$RUN_DIR/fake_robot.log"
             fail "fake_robot did not start streaming"
+        fi
+        sleep 0.3
+    done
+fi
+
+# 1b. ros2aria — only in real mode (fake mode uses fake_robot's odom + cmd_vel sink)
+if [ "$MODE" = "real" ]; then
+    start_one ros2aria env PYTHONUNBUFFERED=1 \
+        ros2 run ros2aria ros2aria_run --ros-args -p serial_port:="$SERIAL_PORT" \
+        || fail "ros2aria launch failed"
+
+    say "waiting for ros2aria to connect to P3DX..."
+    DEADLINE=$(( $(date +%s) + 20 ))
+    while true; do
+        if grep -q "Setup complete" "$RUN_DIR/ros2aria.log" 2>/dev/null; then
+            ok "ros2aria connected"
+            break
+        fi
+        if grep -q "could not connect to robot" "$RUN_DIR/ros2aria.log" 2>/dev/null; then
+            warn "ARIA connect failed — last log lines:"
+            tail -20 "$RUN_DIR/ros2aria.log"
+            fail "ros2aria could not connect (check P3DX power, $SERIAL_PORT)"
+        fi
+        if [ $(date +%s) -ge $DEADLINE ]; then
+            warn "timeout — last log lines:"
+            tail -20 "$RUN_DIR/ros2aria.log"
+            fail "ros2aria did not finish setup"
         fi
         sleep 0.3
     done
