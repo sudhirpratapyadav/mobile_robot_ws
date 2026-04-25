@@ -51,6 +51,13 @@ def wire_datachannel(pc: RTCPeerConnection) -> None:
             except struct.error:
                 return
             cmd_vel.publish(lx, az)
+            # Echo the same 20 bytes back so the client can compute RTT.
+            # Channel is unreliable+unordered — losses don't matter, the next
+            # tick will produce a fresh sample. Cost: 20 B × 20 Hz = 400 B/s.
+            try:
+                channel.send(bytes(message))
+            except Exception:
+                pass
 
 
 async def deadman_run() -> None:

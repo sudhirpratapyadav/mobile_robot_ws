@@ -14,7 +14,7 @@ import type { CmdVelState } from "./rtc/cmdvel";
 export default function App() {
   const driveRef = useRef<CmdVelState>({ linear: 0, angular: 0 });
 
-  const { videoStream, peerState, videoFps } = usePeer(driveRef);
+  const { videoStream, peerState, videoFps, rttMs } = usePeer(driveRef);
   const { telemetry, wsState } = useWS();
   useGamepad(driveRef);
 
@@ -34,7 +34,7 @@ export default function App() {
 
       {/* Top-left: connection status */}
       <div className="hud hud-tl">
-        <StatusPill peerState={peerState} wsState={wsState} videoFps={videoFps} />
+        <StatusPill peerState={peerState} wsState={wsState} videoFps={videoFps} rttMs={rttMs} />
       </div>
 
       {/* Top-right: telemetry */}

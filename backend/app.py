@@ -34,10 +34,12 @@ async def on_startup():
     from backend.ws.manager import bus_consumer_run
     from backend.webrtc.control import deadman_run
     from backend.ros_adapter.cmd_vel import init_publisher
+    from backend.memwatch import janitor_loop
 
     init_publisher()
     asyncio.create_task(bus_consumer_run(), name="bus_consumer")
     asyncio.create_task(deadman_run(), name="deadman")
+    asyncio.create_task(janitor_loop(), name="memwatch")
     logger.info("mobile_ws backend ready")
 
 
@@ -60,6 +62,7 @@ async def diagnostics():
     from backend.ros_adapter.node import ROS_AVAILABLE
     from backend.ros_adapter import cmd_vel
     from backend.settings import settings
+    from backend import memwatch
     import os
     return {
         "ros_available": ROS_AVAILABLE,
@@ -77,4 +80,5 @@ async def diagnostics():
         ),
         "last_cmd_lin": cmd_vel.last_lin,
         "last_cmd_ang": cmd_vel.last_ang,
+        "mem": memwatch.snapshot(),
     }

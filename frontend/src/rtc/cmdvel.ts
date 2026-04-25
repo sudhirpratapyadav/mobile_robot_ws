@@ -1,24 +1,34 @@
 /**
- * Fixed-rate cmd_vel sender.
+ * Fixed-rate cmd_vel sender + RTT echo receiver.
  *
- * - 20 Hz (50 ms) setInterval, NOT requestAnimationFrame (rAF pauses in
- *   background tabs; we need the deadman to reset reliably).
- * - One ArrayBuffer allocated once, reused every tick. V8 won't deopt us.
- * - 20-byte packet, little-endian. Layout mirrors backend/webrtc/control.py.
+ * Send: 20-byte packet at 20 Hz (NOT rAF — rAF pauses in background tabs).
+ *       One ArrayBuffer allocated once, reused.
+ *
+ * Recv: server echoes the same 20 bytes back. We extract client_ts and
+ *       compute RTT = performance.now() - client_ts. Smoothed via EMA so
+ *       the HUD doesn't flicker.
  */
 
 export type CmdVelState = { linear: number; angular: number };
 
 const PACKET_SIZE = 20;
 const RATE_HZ = 20;
+const RTT_EMA_ALPHA = 0.25;  // smoothing factor
+
+export type CmdVelOptions = {
+  /** Called whenever a new RTT sample is received (ms). */
+  onRtt?: (rttMs: number) => void;
+};
 
 export function startCmdVelSender(
   channel: RTCDataChannel,
-  state: { current: CmdVelState }
+  state: { current: CmdVelState },
+  opts: CmdVelOptions = {}
 ): () => void {
   const buf = new ArrayBuffer(PACKET_SIZE);
   const view = new DataView(buf);
   let seq = 0;
+  let rttEma: number | null = null;
 
   const tick = () => {
     if (channel.readyState !== "open") return;
@@ -34,6 +44,32 @@ export function startCmdVelSender(
     }
   };
 
+  // Echo handler: parse client_ts and compute RTT.
+  const onMessage = (ev: MessageEvent) => {
+    const data = ev.data;
+    let ab: ArrayBuffer | null = null;
+    if (data instanceof ArrayBuffer) {
+      ab = data;
+    } else if (data instanceof Blob) {
+      // Blobs require async — drop these (browsers usually deliver ArrayBuffer
+      // when binaryType is set; we set it just in case).
+      return;
+    }
+    if (!ab || ab.byteLength !== PACKET_SIZE) return;
+    const v = new DataView(ab);
+    const clientTs = v.getFloat64(4, true);
+    const rtt = performance.now() - clientTs;
+    if (rtt < 0 || rtt > 5000) return; // sanity
+    rttEma = rttEma == null ? rtt : rttEma + RTT_EMA_ALPHA * (rtt - rttEma);
+    opts.onRtt?.(rttEma);
+  };
+
+  channel.binaryType = "arraybuffer";
+  channel.addEventListener("message", onMessage);
+
   const id = window.setInterval(tick, 1000 / RATE_HZ);
-  return () => window.clearInterval(id);
+  return () => {
+    window.clearInterval(id);
+    channel.removeEventListener("message", onMessage);
+  };
 }

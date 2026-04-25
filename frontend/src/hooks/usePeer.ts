@@ -8,8 +8,12 @@ export function usePeer(driveRef: React.MutableRefObject<CmdVelState>) {
   const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
   const [peerState, setPeerState] = useState<PeerState>("connecting");
   const [videoFps, setVideoFps] = useState(0);
+  const [rttMs, setRttMs] = useState<number | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
   const fpsTimerRef = useRef<number | null>(null);
+  // RTT updates ~20 Hz; throttle React state to 5 Hz to avoid render churn
+  const rttLatestRef = useRef<number | null>(null);
+  const rttFlushRef = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -22,6 +26,11 @@ export function usePeer(driveRef: React.MutableRefObject<CmdVelState>) {
         window.clearInterval(fpsTimerRef.current);
         fpsTimerRef.current = null;
       }
+      if (rttFlushRef.current) {
+        window.clearInterval(rttFlushRef.current);
+        rttFlushRef.current = null;
+      }
+      rttLatestRef.current = null;
       stopRef.current?.();
       stopRef.current = null;
       try { pc?.close(); } catch { /* */ }
@@ -63,11 +72,24 @@ export function usePeer(driveRef: React.MutableRefObject<CmdVelState>) {
         };
 
         handles.cmdChannel.onopen = () => {
-          stopRef.current = startCmdVelSender(handles.cmdChannel, driveRef);
+          stopRef.current = startCmdVelSender(handles.cmdChannel, driveRef, {
+            onRtt: (rtt) => {
+              rttLatestRef.current = rtt;
+            },
+          });
+          // Flush RTT to React state at 5 Hz
+          rttFlushRef.current = window.setInterval(() => {
+            if (rttLatestRef.current != null) setRttMs(rttLatestRef.current);
+          }, 200);
         };
         handles.cmdChannel.onclose = () => {
           stopRef.current?.();
           stopRef.current = null;
+          if (rttFlushRef.current) {
+            window.clearInterval(rttFlushRef.current);
+            rttFlushRef.current = null;
+          }
+          setRttMs(null);
         };
 
         // Inbound FPS via RTCRtpReceiver.getStats
@@ -112,5 +134,5 @@ export function usePeer(driveRef: React.MutableRefObject<CmdVelState>) {
     };
   }, [driveRef]);
 
-  return { videoStream, peerState, videoFps };
+  return { videoStream, peerState, videoFps, rttMs };
 }

@@ -12,9 +12,17 @@ type Props = {
   peerState: PeerState;
   wsState: WsState;
   videoFps: number;
+  rttMs: number | null;
 };
 
-export function StatusPill({ peerState, wsState, videoFps }: Props) {
+function rttClass(ms: number | null): string {
+  if (ms == null) return "value";
+  if (ms < 60) return "value rtt-good";
+  if (ms < 150) return "value rtt-ok";
+  return "value rtt-bad";
+}
+
+export function StatusPill({ peerState, wsState, videoFps, rttMs }: Props) {
   return (
     <div className="panel status-pill">
       <div className="status-row">
@@ -26,9 +34,15 @@ export function StatusPill({ peerState, wsState, videoFps }: Props) {
           <span className={`dot ${cls(wsState)}`} />
           <span className="label">WS</span>
         </span>
-        <span className="status-item">
+        <span className="status-item" title="Inbound video frames per second">
           <span className="label">FPS</span>
           <span className="value">{videoFps.toFixed(0)}</span>
+        </span>
+        <span className="status-item" title="Cmd_vel round-trip time (browser → backend → browser)">
+          <span className="label">RTT</span>
+          <span className={rttClass(rttMs)}>
+            {rttMs == null ? "—" : `${rttMs.toFixed(0)}ms`}
+          </span>
         </span>
         <FullscreenButton />
       </div>

@@ -140,6 +140,9 @@
 .dot.bad   { background: var(--bad);    color: var(--bad);    }
 .label { color: var(--hud-dim); text-transform: uppercase; letter-spacing: 0.08em; font-size: 10.5px; }
 .value { color: var(--hud-text); font-variant-numeric: tabular-nums; }
+.rtt-good { color: var(--accent); }
+.rtt-ok   { color: var(--warn); }
+.rtt-bad  { color: var(--bad); }
 
 /* Telemetry HUD */
 .telemetry { min-width: 160px; }

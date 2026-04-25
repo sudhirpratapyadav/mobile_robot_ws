@@ -106,8 +106,14 @@ while true; do
 done
 
 # 2. backend
+# MALLOC_TRIM_THRESHOLD_=131072 makes glibc release freed heap to the OS at
+# every ~128 KB of contiguous tail-free space. Default is 128 MB which keeps
+# memory pinned even after Python frees it. Lower threshold = lower RSS.
+# Read by glibc at process start; must be set in env, not Python.
 start_one backend env \
     PYTHONUNBUFFERED=1 \
+    MALLOC_TRIM_THRESHOLD_=131072 \
+    MALLOC_MMAP_THRESHOLD_=131072 \
     VIDEO_DEVICE=/dev/video10 \
     VIDEO_WIDTH=640 VIDEO_HEIGHT=360 VIDEO_FPS=30 \
     python3 -m backend.main \
