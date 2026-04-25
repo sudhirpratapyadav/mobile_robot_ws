@@ -1,0 +1,153 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# Mission State Machine Definition
+# ──────────────────────────────────────────────────────────────────────────────
+# This file is the single source of truth for valid robot mission phases and
+# the legal transitions between them.
+#
+# Guards, callbacks, and side-effects (nav calls, DB writes, WS broadcasts)
+# live in Python code — NOT here. This file only answers two questions:
+#   1. What phases exist?
+#   2. Which triggers are valid from each phase, and where do they go?
+#
+# Loaded at startup by services/mission_sm.py
+# ──────────────────────────────────────────────────────────────────────────────
+
+phases:
+  idle:
+    display: "Idle"
+    description: "No task assigned, waiting at current location"
+
+  navigating_to_pickup:
+    display: "En Route to Pickup"
+    description: "Moving to pickup location to collect item (delivery tasks)"
+
+  at_pickup:
+    display: "At Pickup"
+    description: "Arrived at pickup location, ready for staff to load item"
+
+  awaiting_load:
+    display: "Waiting for Load"
+    description: "Cabinet open at pickup, waiting for staff to place item"
+
+  navigating:
+    display: "En Route"
+    description: "Moving to destination"
+
+  at_destination:
+    display: "Arrived"
+    description: "Arrived at destination, ready for handoff"
+
+  awaiting_receipt:
+    display: "Waiting for Receipt"
+    description: "Cabinet open at destination, waiting for staff to confirm receipt"
+
+  completing:
+    display: "Completing"
+    description: "Task being finalised before returning to idle"
+
+  returning:
+    display: "Returning to Dock"
+    description: "Moving back to charging station"
+
+  charging:
+    display: "Charging"
+    description: "Docked at charging station"
+
+  error:
+    display: "Error"
+    description: "Navigation or system error — requires attention"
+
+
+transitions:
+  # ── Dispatch ──────────────────────────────────────────────────────────────
+  # delivery: robot goes to pickup first, then destination
+  - trigger: dispatch_delivery
+    from: [idle]
+    to: navigating_to_pickup
+    description: "Delivery task assigned — moving to pickup location"
+
+  # call / direct: robot goes straight to destination (no pickup step)
+  - trigger: dispatch_call
+    from: [idle]
+    to: navigating
+    description: "Direct task assigned — moving to destination"
+
+  # ── Navigation results ─────────────────────────────────────────────────────
+  - trigger: nav_arrived_pickup
+    from: [navigating_to_pickup]
+    to: at_pickup
+    description: "Arrived at pickup location (Nav2 goal succeeded)"
+
+  - trigger: nav_arrived
+    from: [navigating]
+    to: at_destination
+    description: "Arrived at destination (Nav2 goal succeeded)"
+
+  - trigger: nav_arrived_dock
+    from: [returning]
+    to: charging
+    description: "Arrived at charging dock (Nav2 goal succeeded)"
+
+  - trigger: nav_failed
+    from: [navigating_to_pickup, navigating, returning]
+    to: error
+    description: "Nav2 reported navigation failure"
+
+  # ── Cabinet / human interaction ────────────────────────────────────────────
+  - trigger: cabinet_opened_pickup
+    from: [at_pickup]
+    to: awaiting_load
+    description: "Cabinet opened at pickup — waiting for staff to load"
+
+  - trigger: load_confirmed
+    from: [awaiting_load]
+    to: navigating
+    description: "Item loaded, cabinet closing — en route to destination"
+
+  - trigger: cabinet_opened_dest
+    from: [at_destination]
+    to: awaiting_receipt
+    description: "Cabinet opened at destination — waiting for receipt"
+
+  - trigger: receipt_confirmed
+    from: [awaiting_receipt]
+    to: completing
+    description: "Receipt confirmed by staff"
+
+  - trigger: call_confirmed
+    from: [at_destination]
+    to: completing
+    description: "Call task acknowledged (no item handoff)"
+
+  # ── Task lifecycle ─────────────────────────────────────────────────────────
+  - trigger: task_done
+    from: [completing]
+    to: idle
+    description: "Task finalised — robot free for next task"
+
+  - trigger: abort_task
+    from: [navigating_to_pickup, at_pickup, awaiting_load, navigating, at_destination, awaiting_receipt, returning]
+    to: idle
+    description: "Task aborted by operator — robot stopped, ready for next task"
+
+  # ── Dock / charging lifecycle ──────────────────────────────────────────────
+  - trigger: return_to_dock
+    from: [idle, completing, error, at_destination]
+    to: returning
+    description: "Returning to dock (manual command or auto low-battery)"
+
+  - trigger: battery_full
+    from: [charging]
+    to: idle
+    description: "Battery sufficiently charged — ready for tasks"
+
+  # ── Safety (estop applies from ANY phase) ─────────────────────────────────
+  - trigger: estop_triggered
+    from: "*"
+    to: error
+    description: "Emergency stop activated"
+
+  - trigger: error_cleared
+    from: [error]
+    to: idle
+    description: "Error acknowledged and cleared by operator"

@@ -1,0 +1,38 @@
+# ── runtime / build artifacts ────────────────────────────────────────────
+.run/
+*.pid
+*.log
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+dist/
+build/
+*.so
+
+# ── frontend ────────────────────────────────────────────────────────────
+node_modules/
+frontend/dist/
+.vite/
+
+# ── ROS2 colcon workspace ───────────────────────────────────────────────
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# ── vendor checkouts (have their own .git; not part of this repo) ───────
+AriaCoda/
+ros2_ws/src/realsense-ros/
+ros2_ws/src/installRealSenseROS/
+ros2_ws/src/installLibrealsense/
+
+# ── editor / OS ─────────────────────────────────────────────────────────
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# ── claude / agent state ────────────────────────────────────────────────
+.claude/

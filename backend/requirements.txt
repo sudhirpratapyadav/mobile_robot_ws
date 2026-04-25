@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+aiortc
+av
+pydantic
+# pyrealsense2 comes from librealsense SDK on L4T; if pip fails, install via apt/SDK:
+#   sudo apt install librealsense2-dev librealsense2-utils
+#   then build python bindings from source.
+pyrealsense2
+numpy
+# GStreamer bindings are system-installed on Jetson:
+#   sudo apt install python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-tools \
+#                    gstreamer1.0-plugins-{base,good,bad} gstreamer1.0-libav
+# PyGObject pulls those together if you really need pip install:
+PyGObject

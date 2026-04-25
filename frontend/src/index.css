@@ -1,0 +1,276 @@
+/* FPV console — full-bleed video, translucent HUD, no scroll, mobile-first */
+
+:root {
+  --hud-bg: rgba(0, 0, 0, 0.55);
+  --hud-border: rgba(255, 255, 255, 0.12);
+  --hud-text: #e6ebf2;
+  --hud-dim: #8b95a3;
+  --accent: #4ade80;
+  --warn: #fbbf24;
+  --bad: #f87171;
+
+  --hud-pad-x: clamp(10px, 2vw, 16px);
+  --hud-pad-y: clamp(8px, 1.5vw, 12px);
+  --hud-radius: 12px;
+  --hud-font: 12px;
+}
+
+.fpv-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+/* Video fills the screen, preserving aspect (cover so no black bars on
+   most aspect ratios — minor cropping is acceptable for FPV).
+   Switch to "contain" if user prefers letterbox. */
+.fpv-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  /* Slight contrast bump for the fake-camera output */
+  filter: contrast(1.05) saturate(1.05);
+}
+
+/* Subtle FPV vignette + scanline */
+.fpv-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.45) 100%),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(255,255,255,0.015) 0 1px,
+      transparent 1px 3px
+    );
+  mix-blend-mode: normal;
+}
+
+/* HUD anchor zones — safe-area aware for notched devices */
+.hud {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+}
+.hud > * { pointer-events: auto; }
+
+.hud-tl {
+  top: max(env(safe-area-inset-top), 12px);
+  left: max(env(safe-area-inset-left), 12px);
+}
+.hud-tr {
+  top: max(env(safe-area-inset-top), 12px);
+  right: max(env(safe-area-inset-right), 12px);
+}
+.hud-bc {
+  bottom: max(env(safe-area-inset-bottom), 12px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.hud-br {
+  bottom: max(env(safe-area-inset-bottom), 16px);
+  right: max(env(safe-area-inset-right), 16px);
+}
+
+/* Generic glass panel */
+.panel {
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  border-radius: var(--hud-radius);
+  backdrop-filter: blur(6px) saturate(140%);
+  -webkit-backdrop-filter: blur(6px) saturate(140%);
+  color: var(--hud-text);
+  font-size: var(--hud-font);
+  line-height: 1.4;
+  padding: var(--hud-pad-y) var(--hud-pad-x);
+}
+
+/* Status pill */
+.status-pill {
+  display: inline-block;
+  padding: 6px 10px 6px 12px;
+}
+.status-row {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.fs-btn {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--hud-border);
+  border-radius: 6px;
+  color: var(--hud-text);
+  font: inherit;
+  font-size: 14px;
+  width: 28px;
+  height: 22px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin-left: 6px;
+  transition: background 100ms ease, border-color 100ms ease;
+}
+.fs-btn:hover, .fs-btn:active { background: rgba(255,255,255,0.10); border-color: var(--hud-text); }
+.fs-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 8px currentColor;
+}
+.dot.ok    { background: var(--accent); color: var(--accent); }
+.dot.wait  { background: var(--warn);   color: var(--warn);   }
+.dot.bad   { background: var(--bad);    color: var(--bad);    }
+.label { color: var(--hud-dim); text-transform: uppercase; letter-spacing: 0.08em; font-size: 10.5px; }
+.value { color: var(--hud-text); font-variant-numeric: tabular-nums; }
+
+/* Telemetry HUD */
+.telemetry { min-width: 160px; }
+.telemetry .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.telemetry .row + .row { margin-top: 4px; }
+
+/* Battery bar */
+.bat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bat-cell {
+  width: 36px;
+  height: 10px;
+  border: 1px solid var(--hud-border);
+  border-radius: 2px;
+  background: rgba(255,255,255,0.04);
+  position: relative;
+  overflow: hidden;
+}
+.bat-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 240ms ease-out, background-color 240ms ease;
+}
+.bat-low .bat-fill { background: var(--warn); }
+.bat-crit .bat-fill { background: var(--bad); }
+
+/* Key hints — PC only */
+.key-hints {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 11px;
+}
+.key-hints kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid var(--hud-border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--hud-dim);
+  transition: all 80ms ease;
+}
+.key-hints kbd.active {
+  background: var(--accent);
+  color: #052e15;
+  border-color: var(--accent);
+  transform: translateY(1px);
+}
+.key-hints .label { margin-right: 6px; }
+
+/* Hide key hints on touch devices (joystick is the input).
+   Triple-condition so iOS Safari + Android Chrome + narrow desktops all hide it:
+   - any-pointer:coarse  → has at least one touch input
+   - hover:none          → primary input has no hover (phones, tablets)
+   - max-width:768px     → narrow viewport regardless of pointer reporting */
+@media (any-pointer: coarse), (hover: none), (max-width: 768px) {
+  .hud-bc { display: none; }
+}
+
+/* Joystick */
+.joy {
+  --joy-size: clamp(120px, 22vmin, 180px);
+  --joy-knob: calc(var(--joy-size) * 0.36);
+  width: var(--joy-size);
+  height: var(--joy-size);
+  border-radius: 50%;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid var(--hud-border);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  position: relative;
+  touch-action: none;
+}
+.joy::before {
+  /* crosshair */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to right, transparent calc(50% - 0.5px), rgba(255,255,255,0.10) calc(50% - 0.5px), rgba(255,255,255,0.10) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(255,255,255,0.10) calc(50% - 0.5px), rgba(255,255,255,0.10) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+  border-radius: 50%;
+  pointer-events: none;
+}
+.joy-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--joy-knob);
+  height: var(--joy-knob);
+  margin-top: calc(var(--joy-knob) / -2);
+  margin-left: calc(var(--joy-knob) / -2);
+  border-radius: 50%;
+  background: rgba(255,255,255,0.85);
+  box-shadow: 0 6px 16px rgba(0,0,0,0.45);
+  transition: transform 80ms ease-out;
+  pointer-events: none;
+}
+.joy.engaged .joy-knob {
+  background: var(--accent);
+  transition: none;
+}
+
+/* Compact layout when viewport is short (landscape phones) */
+@media (max-height: 480px) {
+  :root { --hud-font: 11px; }
+  .hud-tl, .hud-tr { top: 8px; }
+  .hud-tl { left: 8px; }
+  .hud-tr { right: 8px; }
+  .hud-br { bottom: 12px; right: 12px; }
+  .joy { --joy-size: clamp(110px, 28vmin, 150px); }
+}
+
+/* Very narrow portrait — make the joystick smaller, anchor below status */
+@media (max-width: 380px) {
+  .joy { --joy-size: 130px; }
+  .telemetry { min-width: 130px; }
+}

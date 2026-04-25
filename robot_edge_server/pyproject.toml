@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=59"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robot-edge-server"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi==0.111.0",
+    "uvicorn[standard]==0.29.0",
+    "websockets==12.0",
+    "python-multipart==0.0.9",
+    "bcrypt==4.1.3",
+    "sqlalchemy==2.0.30",
+    "aiosqlite==0.20.0",
+    "pyyaml==6.0.1",
+    "Pillow==10.3.0",
+    "numpy==1.26.4",
+]
+
+[project.scripts]
+process-map = "tools.map_processing_tool:main"
+
+[tool.setuptools.packages.find]
+where = ["."]

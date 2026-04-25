@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# Start the whole stack with proper preflight + PID tracking + log capture.
+# Idempotent: refuses to start a second copy if PIDs are alive.
+# NOTE: no `set -u` — ROS Foxy setup.bash references several unset variables.
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+RUN_DIR="$ROOT/.run"
+mkdir -p "$RUN_DIR"
+
+say()  { printf "\033[1;34m[start]\033[0m %s\n" "$*"; }
+ok()   { printf "\033[1;32m[ok]\033[0m %s\n" "$*"; }
+fail() { printf "\033[1;31m[fail]\033[0m %s\n" "$*"; exit 1; }
+warn() { printf "\033[1;33m[warn]\033[0m %s\n" "$*"; }
+
+# ── Preflight ────────────────────────────────────────────────────────────────
+
+say "preflight"
+
+# v4l2 device
+if [ ! -e /dev/video10 ]; then
+    say "/dev/video10 missing — running setup-v4l2loopback.sh"
+    "$ROOT/scripts/setup-v4l2loopback.sh" || fail "v4l2loopback setup failed"
+fi
+HOLDER=$(fuser /dev/video10 2>/dev/null || true)
+if [ -n "$HOLDER" ]; then
+    fail "/dev/video10 is held by PID(s):$HOLDER — run scripts/stop.sh first"
+fi
+
+# Backend port free
+if ss -ltn 2>/dev/null | grep -q ':8080 '; then
+    fail "port 8080 in use — run scripts/stop.sh first"
+fi
+if ss -ltn 2>/dev/null | grep -q ':5173 '; then
+    fail "port 5173 in use — run scripts/stop.sh first"
+fi
+
+# PID files alive?
+for f in "$RUN_DIR"/{fake_robot,backend,frontend}.pid; do
+    [ -f "$f" ] || continue
+    pid=$(cat "$f" 2>/dev/null || echo 0)
+    if [ "$pid" -gt 0 ] && kill -0 "$pid" 2>/dev/null; then
+        fail "$(basename "$f" .pid) already running (PID $pid) — run scripts/stop.sh"
+    fi
+    rm -f "$f"
+done
+
+# ROS env
+if [ -z "${ROS_DISTRO:-}" ]; then
+    say "sourcing /opt/ros/foxy/setup.bash"
+    # shellcheck disable=SC1091
+    source /opt/ros/foxy/setup.bash
+fi
+if [ -d "$ROOT/ros2_ws/install/fake_mobile_sim" ]; then
+    # shellcheck disable=SC1091
+    source "$ROOT/ros2_ws/install/setup.bash"
+else
+    say "fake_mobile_sim not built — colcon build"
+    ( cd "$ROOT/ros2_ws" && colcon build --packages-select fake_mobile_sim --symlink-install ) \
+        || fail "colcon build failed"
+    # shellcheck disable=SC1091
+    source "$ROOT/ros2_ws/install/setup.bash"
+fi
+
+ok "preflight passed"
+
+# ── Launch ───────────────────────────────────────────────────────────────────
+
+start_one() {
+    local name="$1"; shift
+    local logf="$RUN_DIR/$name.log"
+    local pidf="$RUN_DIR/$name.pid"
+    : > "$logf"
+    say "launch $name"
+    # setsid → child gets its own session/pgid; `kill -- -PID` works reliably
+    setsid nohup "$@" >"$logf" 2>&1 &
+    local pid=$!
+    echo "$pid" > "$pidf"
+    sleep 0.2
+    if ! kill -0 "$pid" 2>/dev/null; then
+        warn "$name died immediately — see $logf"
+        tail -10 "$logf"
+        return 1
+    fi
+}
+
+# 1. fake_robot
+start_one fake_robot env PYTHONUNBUFFERED=1 \
+    ros2 run fake_mobile_sim fake_robot \
+    || fail "fake_robot launch failed"
+
+# Wait for v4l2 to be flowing (frames appearing)
+say "waiting for fake_robot to publish to /dev/video10..."
+DEADLINE=$(( $(date +%s) + 15 ))
+while true; do
+    if grep -q "v4l2 sink active" "$RUN_DIR/fake_robot.log" 2>/dev/null; then
+        ok "fake_robot streaming"
+        break
+    fi
+    if [ $(date +%s) -ge $DEADLINE ]; then
+        warn "timeout — last log lines:"
+        tail -20 "$RUN_DIR/fake_robot.log"
+        fail "fake_robot did not start streaming"
+    fi
+    sleep 0.3
+done
+
+# 2. backend
+start_one backend env \
+    PYTHONUNBUFFERED=1 \
+    VIDEO_DEVICE=/dev/video10 \
+    VIDEO_WIDTH=640 VIDEO_HEIGHT=360 VIDEO_FPS=30 \
+    python3 -m backend.main \
+    || fail "backend launch failed"
+
+# Wait for uvicorn ready
+say "waiting for backend..."
+DEADLINE=$(( $(date +%s) + 30 ))
+while true; do
+    if grep -q "Uvicorn running" "$RUN_DIR/backend.log" 2>/dev/null; then
+        if curl -fsS --max-time 2 http://localhost:8080/health >/dev/null 2>&1; then
+            ok "backend healthy"
+            break
+        fi
+    fi
+    if [ $(date +%s) -ge $DEADLINE ]; then
+        warn "timeout — last log lines:"
+        tail -20 "$RUN_DIR/backend.log"
+        fail "backend did not become ready"
+    fi
+    sleep 0.3
+done
+
+# 3. frontend
+( cd frontend && start_one frontend npm run dev ) \
+    || fail "frontend launch failed"
+
+# Wait for vite
+say "waiting for vite..."
+DEADLINE=$(( $(date +%s) + 30 ))
+while true; do
+    if grep -qE "ready in|Local:" "$RUN_DIR/frontend.log" 2>/dev/null; then
+        ok "vite ready"
+        break
+    fi
+    if [ $(date +%s) -ge $DEADLINE ]; then
+        warn "timeout — last log lines:"
+        tail -20 "$RUN_DIR/frontend.log"
+        fail "vite did not become ready"
+    fi
+    sleep 0.3
+done
+
+# ── Summary ──────────────────────────────────────────────────────────────────
+
+LAN_IP=$(hostname -I | awk '{print $1}')
+
+cat <<EOF
+
+  ╭─────────────────────────────────────────────╮
+  │  mobile_ws is up                            │
+  │                                             │
+  │  Open in browser:                           │
+  │    http://${LAN_IP}:5173                    │
+  │                                             │
+  │  Diagnostics:                               │
+  │    curl http://${LAN_IP}:8080/api/state     │
+  │                                             │
+  │  Stop everything:                           │
+  │    scripts/stop.sh                          │
+  ╰─────────────────────────────────────────────╯
+
+EOF

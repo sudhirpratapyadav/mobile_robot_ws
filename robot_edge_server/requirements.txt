@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+sqlalchemy[asyncio]
+aiosqlite
+pydantic
+bcrypt
+Pillow
+numpy
+scipy
+PyYAML
+aiortc
+python-multipart
